@@ -80,26 +80,19 @@ export interface DraftSet {
 export interface DraftExercise {
   exerciseId: string;
   sets: DraftSet[];
-  rest?: number; // seconds after each set; 0 = off. Missing = DEFAULT_REST
 }
 export interface Draft {
   id: string;
   name: string;
-  startedAt: string;
+  startedAt: string; // the day it counts for; there's no clock, so it's saved as both start and end
   exercises: DraftExercise[];
   routineId?: string | null;
-  rest?: { endsAt: number; total: number } | null; // the rest countdown running now
 }
 
-export const DEFAULT_REST = 90;
-export const REST_OPTIONS = [0, 30, 60, 90, 120, 180];
-export const restLabel = (secs: number) => (secs ? fmtTime(secs) : 'Off');
-
-/** A saved routine's exercise: its set types in order and the rest after each set. */
+/** A saved routine's exercise: its set types in order. Older routines may still carry a `rest` key; it's ignored. */
 export interface RoutineItem {
   exerciseId: string;
   sets: SetType[];
-  rest: number;
 }
 export interface Routine {
   id: string;
@@ -270,7 +263,7 @@ export const draftFromRoutine = (id: string, startedAt: string, routine: Routine
   name: routine.name,
   startedAt,
   routineId: routine.id,
-  exercises: routine.items.map((it) => ({ exerciseId: it.exerciseId, rest: it.rest, sets: it.sets.map((t) => emptySet(t)) })),
+  exercises: routine.items.map((it) => ({ exerciseId: it.exerciseId, sets: it.sets.map((t) => emptySet(t)) })),
 });
 
 /** The routine a finished draft describes: its exercises with the sets that were ticked. */
@@ -279,16 +272,18 @@ export const routineItemsFromDraft = (draft: Draft, rows: WorkoutSet[]): Routine
   const out: RoutineItem[] = [];
   for (const ex of draft.exercises) {
     const mine = rows.filter((r) => r.position === out.length && r.exercise_id === ex.exerciseId);
-    if (mine.length) out.push({ exerciseId: ex.exerciseId, sets: mine.map((r) => r.set_type), rest: ex.rest ?? DEFAULT_REST });
+    if (mine.length) out.push({ exerciseId: ex.exerciseId, sets: mine.map((r) => r.set_type) });
   }
   return out;
 };
 
-/** A saved workout as routine items (rest falls back to the default). */
+/** A saved workout as routine items. */
 export const routineItemsFromSets = (sets: WorkoutSet[]): RoutineItem[] =>
-  draftFrom('', '', '', sets).exercises.map((e) => ({ exerciseId: e.exerciseId, sets: e.sets.map((s) => s.type), rest: DEFAULT_REST }));
+  draftFrom('', '', '', sets).exercises.map((e) => ({ exerciseId: e.exerciseId, sets: e.sets.map((s) => s.type) }));
 
-export const sameItems = (a: RoutineItem[], b: RoutineItem[]) => JSON.stringify(a) === JSON.stringify(b);
+// Compares only exercises and set types, so a stored `rest` key from before doesn't count as a change.
+const itemsKey = (items: RoutineItem[]) => JSON.stringify(items.map((i) => [i.exerciseId, i.sets]));
+export const sameItems = (a: RoutineItem[], b: RoutineItem[]) => itemsKey(a) === itemsKey(b);
 
 /** The routine after the one used most recently (wrapping round); the first if none was used yet. */
 export const nextRoutine = (routines: Routine[], workouts: Workout[]) => {
@@ -305,8 +300,6 @@ export const workoutSummary = (sets: WorkoutSet[], kindOf: (exerciseId: string) 
   exercises: new Set(sets.map((s) => s.exercise_id)).size,
   volume: sets.reduce((sum, s) => sum + setVolume(kindOf(s.exercise_id) ?? 'duration', s), 0),
 });
-
-export const minutesBetween = (from: string, to: string) => Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60000));
 
 // ---- stats ----
 
@@ -334,42 +327,6 @@ export const periodRange = (period: Period, now: number) => {
   return { start, end, prevStart: addDaysMs(start, -PERIOD_DAYS[period]) };
 };
 
-export interface Bucket {
-  label: string;
-  start: number;
-  end: number;
-  current: boolean; // still filling up
-}
-
-/** Bars for the volume chart: days for a week, Monday weeks for 30 days, months for a year, clipped to the period. */
-export const periodBuckets = (period: Period, now: number): Bucket[] => {
-  const { start, end } = periodRange(period, now);
-  const out: Bucket[] = [];
-  if (period === 'week') {
-    for (let s = start; s < end; s = addDaysMs(s, 1)) {
-      out.push({ label: new Date(s).toLocaleDateString('en-GB', { weekday: 'short' }), start: s, end: addDaysMs(s, 1), current: false });
-    }
-  } else if (period === 'month') {
-    const first = new Date(start);
-    let s = addDaysMs(start, -((first.getDay() + 6) % 7)); // back to Monday
-    for (; s < end; s = addDaysMs(s, 7)) {
-      const from = Math.max(s, start);
-      out.push({ label: new Date(from).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), start: from, end: Math.min(addDaysMs(s, 7), end), current: false });
-    }
-  } else {
-    const d = new Date(start);
-    d.setDate(1);
-    for (let s = d.getTime(); s < end; ) {
-      const n = new Date(s);
-      n.setMonth(n.getMonth() + 1);
-      out.push({ label: new Date(s).toLocaleDateString('en-GB', { month: 'short' }), start: Math.max(s, start), end: Math.min(n.getTime(), end), current: false });
-      s = n.getTime();
-    }
-  }
-  out[out.length - 1].current = true;
-  return out;
-};
-
 export const workoutStats = (
   period: Period,
   now: number,
@@ -389,16 +346,7 @@ export const workoutStats = (
   const prevIds = new Set(prev.map((w) => w.id));
   const curSets = sets.filter((s) => ids.has(s.workout_id));
   const kind = (s: WorkoutSet) => byId.get(s.exercise_id)?.kind ?? 'duration';
-  const volumeOf = (list: WorkoutSet[]) => list.reduce((sum, s) => sum + setVolume(kind(s), s), 0);
-  const minutes = (list: Workout[]) => list.reduce((sum, w) => sum + minutesBetween(w.started_at, w.ended_at), 0);
-
-  const buckets = periodBuckets(period, now).map((b) => ({
-    ...b,
-    volume: volumeOf(curSets.filter((s) => {
-      const t = startedAt.get(s.workout_id)!;
-      return t >= b.start && t < b.end;
-    })),
-  }));
+  const days = (list: Workout[]) => new Set(list.map((w) => dayKey(Date.parse(w.started_at)))).size;
 
   // Main lifts: the weight exercises with the most sets this period, by their best estimated 1RM.
   const e1rm = (s: WorkoutSet) => (kind(s) === 'weight_reps' && s.weight_kg && s.reps ? epley(s.weight_kg, s.reps) : 0);
@@ -426,13 +374,10 @@ export const workoutStats = (
   }
 
   return {
-    workouts: cur.length,
-    prevWorkouts: prev.length,
-    minutes: minutes(cur),
-    volume: volumeOf(curSets),
-    prevVolume: volumeOf(sets.filter((s) => prevIds.has(s.workout_id))),
+    days: days(cur), // gym days: two workouts on one day count once
+    prevDays: days(prev),
+    perWeek: Math.round((days(cur) / PERIOD_DAYS[period]) * 7 * 10) / 10,
     sets: curSets.length,
-    buckets,
     lifts,
     parts: [...parts.entries()].sort((a, b) => b[1] - a[1]),
   };
@@ -531,17 +476,46 @@ export const calendarWeeks = (workouts: Workout[], now: number, weeks = 5) => {
   });
 };
 
-export const STREAK_MIN = 2; // workouts that make a week count
+/** The month's Monday-first weeks for the home calendar, each day marked trained, today or still to come. */
+export const monthWeeks = (workouts: Workout[], year: number, month: number, now: number) => {
+  const trained = new Set(workouts.map((w) => dayKey(Date.parse(w.started_at))));
+  const today = dayKey(now);
+  const first = new Date(year, month, 1).getTime();
+  const last = new Date(year, month + 1, 0).getTime();
+  const weeks = [];
+  for (let start = mondayOf(first); start <= last; start = addDaysMs(start, 7)) {
+    weeks.push(
+      Array.from({ length: 7 }, (_, di) => {
+        const d = new Date(addDaysMs(start, di));
+        const key = dayKey(d.getTime());
+        return { key, date: d.getDate(), inMonth: d.getMonth() === month, trained: trained.has(key), today: key === today, future: key > today };
+      })
+    );
+  }
+  return weeks;
+};
+
+/** `iso` moved to the day `key` (yyyy-mm-dd), keeping its local time of day. */
+export const onDay = (iso: string, key: string) => {
+  const d = new Date(iso);
+  const [y, m, day] = key.split('-').map(Number);
+  d.setFullYear(y, m - 1, day);
+  return d.toISOString();
+};
+
+export const STREAK_MIN = 2; // gym days that make a week count
 /**
- * Weeks in a row with at least STREAK_MIN workouts. This week joins once it qualifies, and until
+ * Weeks in a row with at least STREAK_MIN gym days. This week joins once it qualifies, and until
  * then doesn't break the run.
  */
 export const weekStreak = (workouts: Workout[], now: number) => {
-  const perWeek = new Map<number, number>();
+  const daysByWeek = new Map<number, Set<string>>();
   for (const w of workouts) {
-    const m = mondayOf(Date.parse(w.started_at));
-    perWeek.set(m, (perWeek.get(m) ?? 0) + 1);
+    const t = Date.parse(w.started_at);
+    const m = mondayOf(t);
+    daysByWeek.set(m, (daysByWeek.get(m) ?? new Set()).add(dayKey(t)));
   }
+  const perWeek = new Map([...daysByWeek].map(([m, s]) => [m, s.size]));
   let week = mondayOf(now);
   if ((perWeek.get(week) ?? 0) < STREAK_MIN) week = addDaysMs(week, -7);
   let n = 0;

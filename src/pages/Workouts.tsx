@@ -1,76 +1,53 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BarChart3, ChevronRight, Loader2, Play, Plus } from 'lucide-react';
+import { BarChart3, ChevronLeft, ChevronRight, Loader2, Play, Plus } from 'lucide-react';
 import MenuButton from '@/components/MenuButton';
-import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
 import { useWorkoutDraft, useWorkouts } from '@/hooks/useWorkouts';
-import { closeOnBack } from '@/lib/backButton';
 import { cn } from '@/lib/utils';
-import { draftFrom, draftFromRoutine, minutesBetween, nextRoutine, nextUp, workoutSummary, type Draft, type Routine, type Workout } from '@/lib/workouts';
+import { dayKey, draftFromRoutine, monthWeeks, nextRoutine, onDay, weekStreak, type Draft, type Routine } from '@/lib/workouts';
 
-const dayParts = (iso: string) => {
-  const d = new Date(iso);
-  return { wd: d.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase(), d: d.getDate() };
-};
-const longDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
 const emptyName = () => {
   const h = new Date().getHours();
   return h < 12 ? 'Morning workout' : h < 17 ? 'Afternoon workout' : 'Evening workout';
 };
 
+// Home: this month's gym days on a calendar (tap a day to see or log it), then the routines to log.
 const Workouts = () => {
   const navigate = useNavigate();
   const [draft, setDraft] = useWorkoutDraft();
-  const { byId, workouts, sets, routines, loading, error } = useWorkouts();
-  const [repeatOpen, setRepeatOpen] = useState(false);
+  const { workouts, routines, loading, error } = useWorkouts();
   const [discarding, setDiscarding] = useState(false);
-
-  const kindOf = (id: string) => byId.get(id)?.kind;
-  useEffect(() => (repeatOpen ? closeOnBack(() => setRepeatOpen(false)) : undefined), [repeatOpen]);
-  const setsOf = useMemo(() => {
-    const m = new Map<string, typeof sets>();
-    for (const s of sets) m.set(s.workout_id, [...(m.get(s.workout_id) ?? []), s]);
-    return m;
-  }, [sets]);
-  // One entry per workout name, newest first, for repeating a past workout.
-  const named = useMemo(() => {
-    const seen = new Map<string, Workout>();
-    for (const w of workouts) if (!seen.has(w.name.trim().toLowerCase())) seen.set(w.name.trim().toLowerCase(), w);
-    return [...seen.values()];
-  }, [workouts]);
+  const now = new Date();
+  const [month, setMonth] = useState({ y: now.getFullYear(), m: now.getMonth() });
 
   const start = (d: Draft) => {
     setDraft(d);
     navigate('/workouts/log');
   };
-  const startEmpty = () => start({ id: crypto.randomUUID(), name: emptyName(), startedAt: new Date().toISOString(), exercises: [] });
-  const repeat = (w: Workout) => start(draftFrom(crypto.randomUUID(), new Date().toISOString(), w.name, setsOf.get(w.id) ?? []));
+  const startOn = (key: string) => start({ id: crypto.randomUUID(), name: emptyName(), startedAt: onDay(new Date().toISOString(), key), exercises: [] });
   const startRoutine = (r: Routine) => start(draftFromRoutine(crypto.randomUUID(), new Date().toISOString(), r));
-  const namesOf = (ids: string[]) => [...new Set(ids)].map((id) => byId.get(id)?.name).filter(Boolean) as string[];
 
-  // Next up: the routine after the last one used; with no routines, the past workout done longest ago.
-  const routine = nextRoutine(routines, workouts);
-  const lastRoutine = routines.find((r) => r.id === workouts.find((w) => routines.some((x) => x.id === w.routine_id))?.routine_id);
-  const past = routine ? null : nextUp(workouts);
-  const pastSets = past ? setsOf.get(past.id) ?? [] : [];
-  const up = routine
-    ? {
-        name: routine.name,
-        after: lastRoutine && lastRoutine.id !== routine.id ? lastRoutine.name : null,
-        names: namesOf(routine.items.map((i) => i.exerciseId)),
-        meta: `${routine.items.reduce((n, i) => n + i.sets.length, 0)} sets`,
-        go: () => startRoutine(routine),
-      }
-    : past
-      ? {
-          name: past.name,
-          after: workouts[0].id !== past.id ? workouts[0].name : null,
-          names: namesOf([...pastSets].sort((a, b) => a.position - b.position).map((s) => s.exercise_id)),
-          meta: `${pastSets.length} sets · about ${minutesBetween(past.started_at, past.ended_at)} min last time`,
-          go: () => repeat(past),
-        }
-      : null;
+  // The newest workout on each day, to open from the calendar. `workouts` is newest first.
+  const byDay = new Map<string, string>();
+  for (const w of workouts) {
+    const k = dayKey(Date.parse(w.started_at));
+    if (!byDay.has(k)) byDay.set(k, w.id);
+  }
+  const weeks = monthWeeks(workouts, month.y, month.m, now.getTime());
+  const gymDays = weeks.flat().filter((d) => d.inMonth && d.trained).length;
+  const isThisMonth = month.y === now.getFullYear() && month.m === now.getMonth();
+  const streak = weekStreak(workouts, now.getTime());
+  // shortcut: only the latest 60 workouts are loaded, so going back stops at the oldest one's month; load by month if that ever cuts off history.
+  const oldest = workouts.length ? new Date(workouts[workouts.length - 1].started_at) : now;
+  const canGoBack = month.y * 12 + month.m > oldest.getFullYear() * 12 + oldest.getMonth();
+  const shift = (by: number) => setMonth(({ y, m }) => ({ y: y + Math.floor((m + by) / 12), m: (m + by + 12) % 12 }));
+  const monthName = new Date(month.y, month.m, 1).toLocaleDateString('en-GB', { month: 'long', year: month.y === now.getFullYear() ? undefined : 'numeric' });
+
+  const sorted = [...routines].sort((a, b) => a.position - b.position);
+  const next = nextRoutine(routines, workouts);
+  const lastDone = (r: Routine) => workouts.find((w) => w.routine_id === r.id)?.started_at;
 
   if (loading && workouts.length === 0 && !draft) {
     return (
@@ -85,20 +62,19 @@ const Workouts = () => {
       <div className="flex h-14 items-center gap-1">
         <MenuButton />
         <h1 className="ml-2 flex-1 font-display text-2xl font-semibold tracking-tight">Workouts</h1>
-        <Link to="/workouts/stats" aria-label="Workout stats" className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground">
+        <Link to="/workouts/stats" aria-label="Gym stats" className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground">
           <BarChart3 className="h-5 w-5" />
         </Link>
       </div>
 
       {error && <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-3 text-sm text-destructive">{error}</div>}
 
-      {draft ? (
+      {draft && (
         <section className="space-y-3 rounded-[28px] bg-chart-fiber/15 p-[18px]">
-          <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-chart-fiber">In progress</span>
-          <div className="font-display text-[30px] font-bold leading-none">{draft.name}</div>
+          <span className="text-[13px] font-bold text-chart-fiber">In progress</span>
+          <div className="font-display text-[28px] font-bold leading-none">{draft.name}</div>
           <div className="text-[13px] text-muted-foreground">
-            Started {minutesBetween(draft.startedAt, new Date().toISOString())} min ago · {draft.exercises.length}{' '}
-            {draft.exercises.length === 1 ? 'exercise' : 'exercises'}
+            {shortDate(draft.startedAt)}, {draft.exercises.length} {draft.exercises.length === 1 ? 'exercise' : 'exercises'}
           </div>
           <button type="button" onClick={() => navigate('/workouts/log')} className="flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-chart-fiber text-[17px] font-bold text-background">
             <Play className="h-[18px] w-[18px] fill-current" /> Resume workout
@@ -111,134 +87,109 @@ const Workouts = () => {
             {discarding ? 'Tap again to discard it' : 'Discard workout'}
           </button>
         </section>
-      ) : up ? (
-        <>
-          <section className="space-y-3 rounded-[28px] bg-chart-fat/15 p-[18px]">
-            <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-chart-fat">Next up{up.after ? ` · after ${up.after}` : ''}</span>
-            <div className="font-display text-[32px] font-bold leading-none">{up.name}</div>
-            {up.names.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {up.names.slice(0, 6).map((n) => (
-                  <span key={n} className="rounded-full bg-background px-2.5 py-1.5 text-xs font-semibold">{n}</span>
-                ))}
-                {up.names.length > 6 && <span className="px-1 py-1.5 text-xs font-semibold text-muted-foreground">+{up.names.length - 6}</span>}
-              </div>
-            )}
-            <div className="text-[13px] text-muted-foreground">
-              {up.names.length} {up.names.length === 1 ? 'exercise' : 'exercises'} · {up.meta}
-            </div>
-            <button type="button" onClick={up.go} className="flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-primary text-[17px] font-bold text-primary-foreground">
-              <Play className="h-[18px] w-[18px] fill-current" /> Start {up.name}
-            </button>
-          </section>
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={startEmpty} className="h-[52px] rounded-full bg-muted text-sm font-bold">Empty workout</button>
-            <button type="button" onClick={() => setRepeatOpen(true)} className="h-[52px] rounded-full bg-muted text-sm font-bold">Routines</button>
-          </div>
-        </>
-      ) : (
-        <>
-          <section className="space-y-3 rounded-[28px] bg-chart-fat/15 p-[18px]">
-            <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-chart-fat">Your first workout</span>
-            <div className="font-display text-[28px] font-bold leading-tight">Log sets, reps and weights</div>
-            <div className="text-[13px] text-muted-foreground">Pick from 100 exercises or add your own. Next time, the weights you lifted show beside each set.</div>
-            <button type="button" onClick={startEmpty} className="flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-primary text-[17px] font-bold text-primary-foreground">
-              <Play className="h-[18px] w-[18px] fill-current" /> Start workout
-            </button>
-          </section>
-          <button type="button" onClick={() => navigate('/workouts/routines/new')} className="h-[52px] w-full rounded-full bg-muted text-sm font-bold">
-            Plan a routine
+      )}
+
+      <section className="space-y-2 rounded-3xl bg-card px-3.5 pb-3.5 pt-2">
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label="Previous month" disabled={!canGoBack} onClick={() => shift(-1)} className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-30">
+            <ChevronLeft className="h-5 w-5" />
           </button>
-        </>
-      )}
-
-      {workouts.length > 0 && (
-        <>
-          <h2 className="pt-1 font-display text-xl font-semibold">Recent</h2>
-          <div className="divide-y divide-border overflow-hidden rounded-[20px] bg-card">
-            {workouts.slice(0, 10).map((w) => {
-              const { wd, d } = dayParts(w.started_at);
-              const sum = workoutSummary(setsOf.get(w.id) ?? [], kindOf);
-              return (
-                <Link key={w.id} to={`/workouts/${w.id}`} className="flex min-h-[60px] items-center gap-3 px-3.5 py-3">
-                  <span className="flex w-10 flex-none flex-col items-center">
-                    <span className="text-[11px] text-muted-foreground">{wd}</span>
-                    <span className="text-lg font-extrabold leading-tight">{d}</span>
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px] font-bold">{w.name}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {minutesBetween(w.started_at, w.ended_at)} min · {sum.sets} sets
-                    </span>
-                  </span>
-                  {sum.volume > 0 && <span className="text-sm font-bold tabular-nums">{Math.round(sum.volume).toLocaleString()} kg</span>}
-                </Link>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      <Drawer open={repeatOpen} onOpenChange={setRepeatOpen}>
-        <DrawerContent className="max-h-[80vh] rounded-t-[26px] border-border bg-card">
-          <DrawerTitle className="sr-only">Routines</DrawerTitle>
-          <div className="flex min-h-0 flex-col gap-2 overflow-y-auto px-[18px] pb-[calc(env(safe-area-inset-bottom,0px)+20px)] pt-3">
-            <div className="flex items-center justify-between pb-1">
-              <div className="font-display text-lg font-semibold tracking-tight">Routines</div>
-              <button type="button" onClick={() => navigate('/workouts/routines/new')} className="flex h-11 items-center gap-1 rounded-full bg-muted px-3.5 text-sm font-semibold text-primary">
-                <Plus className="h-4 w-4" strokeWidth={2.6} /> New
+          <h2 className="min-w-0 flex-1 truncate font-display text-lg font-bold">{monthName}</h2>
+          {isThisMonth ? (
+            <span className="text-sm text-muted-foreground">
+              <b className="text-chart-fiber">{gymDays}</b> gym {gymDays === 1 ? 'day' : 'days'}
+              {streak > 0 && (
+                <>
+                  {' '}· <b className="text-chart-steps">{streak}-week</b> streak
+                </>
+              )}
+            </span>
+          ) : (
+            <>
+              <span className="text-sm text-muted-foreground">
+                <b className="text-chart-fiber">{gymDays}</b> gym {gymDays === 1 ? 'day' : 'days'}
+              </span>
+              <button type="button" aria-label="Next month" onClick={() => shift(1)} className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full">
+                <ChevronRight className="h-5 w-5" />
               </button>
-            </div>
-            {routines.length === 0 && <p className="pb-2 text-sm text-muted-foreground">Save a set list you repeat, like Push, Pull or Legs, and start it in one tap.</p>}
-            <div className="divide-y divide-border">
-              {routines.map((r) => (
-                <div key={r.id} className="flex min-h-14 items-center gap-2">
-                  <button type="button" onClick={() => navigate(`/workouts/routines/${r.id}`)} className="flex min-h-14 min-w-0 flex-1 items-center gap-2 text-left">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px] font-semibold">{r.name}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        {r.items.length} {r.items.length === 1 ? 'exercise' : 'exercises'} · Edit
-                      </span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 flex-none text-muted-foreground" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Start ${r.name}`}
-                    onClick={() => {
-                      setRepeatOpen(false);
-                      startRoutine(r);
-                    }}
-                    className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-primary text-primary-foreground"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                  </button>
-                </div>
-              ))}
-            </div>
-            {named.length > 0 && <div className="pt-3 text-[12px] font-semibold text-muted-foreground">Repeat a past workout</div>}
-            <div className="divide-y divide-border">
-              {named.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  onClick={() => {
-                    setRepeatOpen(false);
-                    repeat(w);
-                  }}
-                  className="flex min-h-14 w-full items-center gap-3 text-left"
-                >
+            </>
+          )}
+        </div>
+        <div className="grid grid-cols-7 gap-[5px]">
+          {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
+            <span key={i} aria-hidden className="text-center text-xs text-muted-foreground">
+              {d}
+            </span>
+          ))}
+          {weeks.flat().map((d) => {
+            const workoutId = byDay.get(d.key);
+            const canLog = !d.future && !draft;
+            const label = new Date(`${d.key}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+            return (
+              <button
+                key={d.key}
+                type="button"
+                disabled={!workoutId && !canLog}
+                aria-label={workoutId ? `${label}, open workout` : canLog ? `${label}, log a workout` : label}
+                onClick={() => (workoutId ? navigate(`/workouts/${workoutId}`) : startOn(d.key))}
+                className={cn(
+                  'h-10 rounded-[10px] text-sm tabular-nums disabled:cursor-default',
+                  d.trained ? 'bg-chart-fiber font-bold text-background' : d.future ? 'border border-dashed border-border text-muted-foreground/60' : 'bg-muted',
+                  !d.inMonth && !d.trained && 'bg-transparent text-muted-foreground/40',
+                  d.today && 'ring-2 ring-primary ring-offset-1 ring-offset-card font-bold'
+                )}
+              >
+                {d.date}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[13px] text-muted-foreground">
+          {draft ? 'Tap a green day to see that workout.' : 'Tap a green day to see that workout, or any other day to log one on it.'}
+        </p>
+      </section>
+
+      <div className="space-y-1">
+        <h2 className="pb-1 pt-1 font-display text-xl font-semibold">Routines</h2>
+        {sorted.length === 0 && <p className="pb-2 text-sm text-muted-foreground">Save a set list you repeat, like Push, Pull or Legs, and log it in one tap.</p>}
+        <div className="divide-y divide-border">
+          {sorted.map((r, i) => {
+            const isNext = r.id === next?.id;
+            const done = lastDone(r);
+            return (
+              <div key={r.id} className="flex min-h-[56px] items-center gap-3">
+                <button type="button" onClick={() => navigate(`/workouts/routines/${r.id}`)} className="flex min-h-[56px] min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Edit ${r.name}`}>
+                  <span className="w-5 flex-none text-sm font-bold text-muted-foreground tabular-nums">{i + 1}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px] font-semibold">{w.name}</span>
-                    <span className="block text-xs text-muted-foreground">Last done {longDate(w.started_at)}</span>
+                    <span className="block truncate text-[15px] font-semibold">{r.name}</span>
+                    <span className={cn('block text-xs', isNext ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+                      {isNext ? 'Next up' : done ? `Last done ${shortDate(done)}` : 'Not done yet'}
+                    </span>
                   </span>
-                  <Play className="h-4 w-4 flex-none fill-current text-primary" />
                 </button>
-              ))}
-            </div>
-          </div>
-        </DrawerContent>
-      </Drawer>
+                <button
+                  type="button"
+                  disabled={!!draft}
+                  onClick={() => startRoutine(r)}
+                  aria-label={`Log ${r.name}`}
+                  className={cn('h-10 flex-none rounded-full px-4 text-sm font-bold disabled:opacity-40', isNext ? 'bg-primary text-primary-foreground' : 'bg-muted')}
+                >
+                  Log
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" disabled={!!draft} onClick={() => startOn(dayKey(Date.now()))} className="h-[52px] rounded-full bg-muted text-sm font-bold disabled:opacity-40">
+          Empty workout
+        </button>
+        <button type="button" onClick={() => navigate('/workouts/routines/new')} className="flex h-[52px] items-center justify-center gap-1.5 rounded-full bg-muted text-sm font-bold">
+          <Plus className="h-4 w-4" strokeWidth={2.6} /> New routine
+        </button>
+      </div>
     </div>
   );
 };

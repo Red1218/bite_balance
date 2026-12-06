@@ -1,6 +1,6 @@
 // Self-check for workouts.ts. Run: node src/lib/workouts.check.ts
 import {
-  calendarWeeks, draftFrom, draftFromRoutine, exerciseBests, exerciseTrend, weekStreak, draftRows, newRecords, nextRoutine, routineItemsFromDraft, emptySet, epley, fmtSet, lastSetsByExercise, nextUp, parseTime, periodBuckets, setLabels, setValues, workoutStats,
+  calendarWeeks, draftFrom, draftFromRoutine, exerciseBests, exerciseTrend, weekStreak, draftRows, newRecords, nextRoutine, routineItemsFromDraft, emptySet, epley, fmtSet, lastSetsByExercise, monthWeeks, nextUp, onDay, parseTime, sameItems, setLabels, setValues, workoutStats,
   type Draft, type Routine, type Workout, type WorkoutSet,
 } from './workouts.ts';
 
@@ -67,17 +67,12 @@ eq(Math.round(epley(60, 8) * 10) / 10, 76, 'epley');
 eq(epley(100, 1), 100, 'epley single');
 
 const now = new Date(2026, 10, 20, 18, 0).getTime(); // Fri 20 Nov, local time
-eq(periodBuckets('week', now).map((b) => b.label), ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'], 'week buckets end today');
-const month = periodBuckets('month', now);
-eq([month.length, month[0].label, month[month.length - 1].label, month[month.length - 1].current], [5, '22 Oct', '16 Nov', true], 'month buckets by Monday week, clipped');
-const year = periodBuckets('year', now);
-eq([year.length, year[year.length - 1].label], [13, 'Nov'], 'year buckets by month');
-
 const at = (id: string, name: string, y: number, m: number, d: number): Workout => {
   const s = new Date(y, m, d, 10).toISOString();
   return { id, name, started_at: s, ended_at: new Date(y, m, d, 11).toISOString(), note: null, routine_id: null };
 };
-const statsWorkouts = [at('a', 'Push', 2026, 10, 18), at('b', 'Push', 2026, 10, 11), at('c', 'Push', 2026, 9, 10)];
+// Two workouts on 18 Nov are one gym day.
+const statsWorkouts = [at('a', 'Push', 2026, 10, 18), at('a2', 'Abs', 2026, 10, 18), at('b', 'Push', 2026, 10, 11), at('c', 'Push', 2026, 9, 10)];
 const statsSets = [
   ws('a', 'bench', 1, 62.5), ws('a', 'bench', 2, 60), ws('b', 'bench', 1, 60), ws('c', 'bench', 1, 55), ws('a', 'plank', 1, 0, 1),
 ];
@@ -86,14 +81,14 @@ const ex = new Map([
   ['plank', { name: 'Plank', kind: 'duration' as const, body_part: 'abs' as const }],
 ]);
 const st = workoutStats('month', now, statsWorkouts, statsSets, ex);
-eq([st.workouts, st.prevWorkouts, st.sets, st.volume, st.prevVolume], [2, 1, 4, 1460, 440], '30-day totals vs the 30 days before');
+eq([st.days, st.prevDays, st.perWeek, st.sets], [2, 1, 0.5, 4], 'gym days in 30 days vs the 30 days before');
 eq(st.lifts.map((l) => [l.name, Math.round(l.best * 10) / 10, Math.round((l.change ?? 0) * 10) / 10, l.points.length]), [['Bench press', 79.2, 9.5, 2]], 'top lift');
 eq(st.parts, [['chest', 3], ['abs', 1]], 'sets by muscle');
 
 // ---- routines ----
 const routines: Routine[] = [
   { id: 'r2', name: 'Pull', position: 1, items: [] },
-  { id: 'r1', name: 'Push', position: 0, items: [{ exerciseId: 'bench', sets: ['warmup', 'normal'], rest: 120 }] },
+  { id: 'r1', name: 'Push', position: 0, items: [{ exerciseId: 'bench', sets: ['warmup', 'normal'] }] },
   { id: 'r3', name: 'Legs', position: 2, items: [] },
 ];
 const used = (id: string, routine_id: string | null) => ({ ...w(id, 'x', 10), routine_id });
@@ -104,21 +99,23 @@ eq(nextRoutine(routines, [used('a', null), used('b', 'gone'), used('c', 'r1')])?
 eq(nextRoutine([], [used('a', 'r1')]), null, 'no routines');
 
 const fromRoutine = draftFromRoutine('d', 't', routines[1]);
-eq([fromRoutine.routineId, fromRoutine.exercises[0].rest, fromRoutine.exercises[0].sets.map((s) => s.type)], ['r1', 120, ['warmup', 'normal']], 'draft from routine');
+eq([fromRoutine.routineId, fromRoutine.exercises[0].sets.map((s) => s.type)], ['r1', ['warmup', 'normal']], 'draft from routine');
+// A routine saved before the rest timer went still has rest keys; they don't make it look changed.
+eq(sameItems([{ exerciseId: 'a', sets: ['normal'], rest: 90 } as never], [{ exerciseId: 'a', sets: ['normal'] }]), true, 'old rest key ignored');
 
 // The same exercise twice, the middle one with nothing ticked: positions follow saved exercises only.
 const twice: Draft = {
   id: 'w', name: 'x', startedAt: 't',
   exercises: [
-    { exerciseId: 'a', rest: 60, sets: [set({ kg: '60', reps: '8' })] },
+    { exerciseId: 'a', sets: [set({ kg: '60', reps: '8' })] },
     { exerciseId: 'b', sets: [{ ...set({ kg: '1', reps: '1' }), done: false }] },
     { exerciseId: 'a', sets: [set({ type: 'drop', kg: '40', reps: '10' })] },
   ],
 };
 const twiceRows = draftRows(twice, () => 'weight_reps');
 eq(routineItemsFromDraft(twice, twiceRows), [
-  { exerciseId: 'a', sets: ['normal'], rest: 60 },
-  { exerciseId: 'a', sets: ['drop'], rest: 90 },
+  { exerciseId: 'a', sets: ['normal'] },
+  { exerciseId: 'a', sets: ['drop'] },
 ], 'routine items from draft');
 
 // ---- records ----
@@ -156,6 +153,15 @@ eq(weekStreak([...twoIn(16, 18), ...twoIn(9, 11), ...twoIn(2, 4)], fri), 3, 'thr
 eq(weekStreak([...twoIn(9, 11), ...twoIn(2, 4), on(2026, 10, 17)], fri), 2, 'this week not there yet keeps the run');
 eq(weekStreak([...twoIn(16, 18), on(2026, 10, 10), ...twoIn(2, 4)], fri), 1, 'a one-workout week breaks it');
 eq(weekStreak([], fri), 0, 'no workouts');
+eq(weekStreak([on(2026, 10, 16, 'x1'), on(2026, 10, 16, 'x2')], fri), 0, 'two workouts on one day are one gym day');
+
+// December 2026 starts on a Tuesday: the grid runs Mon 30 Nov to Sun 3 Jan.
+const dec = monthWeeks([on(2026, 10, 30), on(2026, 11, 2), on(2026, 11, 30)], 2026, 11, new Date(2026, 11, 6, 18).getTime());
+eq([dec.length, dec[0][0].key, dec[0][0].inMonth, dec[4][6].key], [5, '2026-11-30', false, '2027-01-03'], 'December grid');
+eq(dec[0].map((d) => (d.today ? 'T' : d.trained ? 'x' : d.future ? '.' : '-')).join(''), 'x-x---T', 'first week: Mon 30 Nov and Wed 2 Dec trained, today Sun 6');
+eq([dec[4][2].trained, dec[4][2].future], [true, true], 'a logged future day still shows');
+const moved = new Date(onDay(new Date(2026, 11, 6, 18, 30).toISOString(), '2026-12-02'));
+eq([moved.getDate(), moved.getHours(), moved.getMinutes()], [2, 18, 30], 'move to another day, same time');
 
 if (failures) {
   console.error(`${failures} workouts check(s) failed`);
