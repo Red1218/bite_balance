@@ -74,36 +74,36 @@
   }
 
   .dark {
-    /* Dark theme — Bite Balance design system v3: warm "tawa" ground, food-toned accents */
-    --background: 34 19% 7%;
-    --foreground: 37 35% 93%;
+    /* Dark theme: neutral black and greys; red is kept to the primary accent */
+    --background: 0 0% 3%;
+    --foreground: 0 0% 95%;
 
-    --card: 33 19% 11%;
-    --card-foreground: 37 35% 93%;
+    --card: 0 0% 8%;
+    --card-foreground: 0 0% 95%;
 
-    --popover: 33 19% 11%;
-    --popover-foreground: 37 35% 93%;
+    --popover: 0 0% 8%;
+    --popover-foreground: 0 0% 95%;
 
-    --primary: 4 65% 50%; /* chili; white text on it is 4.8:1 */
+    --primary: 356 74% 46%; /* crimson; white text on it is 5.3:1 */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 32 18% 14%;
-    --secondary-foreground: 37 35% 93%;
+    --secondary: 0 0% 13%;
+    --secondary-foreground: 0 0% 95%;
 
-    --muted: 32 18% 14%;
-    --muted-foreground: 36 14% 66%;
+    --muted: 0 0% 13%;
+    --muted-foreground: 0 0% 64%;
 
-    --accent: 32 18% 14%;
-    --accent-foreground: 37 35% 93%;
+    --accent: 0 0% 13%;
+    --accent-foreground: 0 0% 95%;
 
-    --faint: 35 9% 50%;
+    --faint: 0 0% 52%;
 
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 34 16% 20%;
-    --input: 34 16% 20%;
-    --ring: 38 87% 56%;
+    --border: 0 0% 16%;
+    --input: 0 0% 16%;
+    --ring: 356 74% 60%;
 
     --chart-protein: 9 82% 68%;
     --chart-carbs: 38 87% 56%;
