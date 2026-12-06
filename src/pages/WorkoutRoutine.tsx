@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ChevronDown, ChevronLeft, ChevronUp, Loader2, Minus, Plus, Timer, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronUp, Loader2, Minus, Plus, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { useWorkouts } from '@/hooks/useWorkouts';
 import { cn } from '@/lib/utils';
-import { DEFAULT_REST, EQUIPMENT_LABEL, REST_OPTIONS, restLabel, type RoutineItem } from '@/lib/workouts';
+import { EQUIPMENT_LABEL, type RoutineItem } from '@/lib/workouts';
 import ExercisePicker from '@/components/workouts/ExercisePicker';
 import { PartTag, Tag } from '@/components/workouts/workoutUi';
 
 const MAX_SETS = 20;
 
-// Create or edit a routine: its name and, per exercise, how many sets and the rest between them.
+// Create or edit a routine: its name and, per exercise, how many sets.
 const WorkoutRoutine = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -27,7 +27,7 @@ const WorkoutRoutine = () => {
   useEffect(() => {
     if (filled || !existing) return;
     setName(existing.name);
-    setItems(existing.items);
+    setItems(existing.items.map(({ exerciseId, sets }) => ({ exerciseId, sets }))); // drops rest times saved before
     setFilled(true);
   }, [existing, filled]);
 
@@ -140,14 +140,6 @@ const WorkoutRoutine = () => {
                   <Plus className="h-4 w-4" />
                 </button>
               </span>
-              <button
-                type="button"
-                aria-label={`Rest for ${ex.name}: ${restLabel(it.rest)}. Tap to change`}
-                onClick={() => change(i, { rest: REST_OPTIONS[(REST_OPTIONS.indexOf(it.rest) + 1) % REST_OPTIONS.length] })}
-                className="flex h-11 items-center gap-1.5 rounded-full bg-muted px-3.5 text-sm font-bold tabular-nums"
-              >
-                <Timer className="h-4 w-4 text-muted-foreground" /> Rest {restLabel(it.rest)}
-              </button>
             </div>
           </section>
         );
@@ -175,7 +167,7 @@ const WorkoutRoutine = () => {
         open={picking}
         exercises={exercises}
         onOpenChange={setPicking}
-        onAdd={(ids) => setItems((prev) => [...prev, ...ids.map((exerciseId) => ({ exerciseId, sets: ['normal', 'normal', 'normal'] as RoutineItem['sets'], rest: DEFAULT_REST }))])}
+        onAdd={(ids) => setItems((prev) => [...prev, ...ids.map((exerciseId) => ({ exerciseId, sets: ['normal', 'normal', 'normal'] as RoutineItem['sets'] }))])}
         onCreate={saveExercise}
       />
     </div>

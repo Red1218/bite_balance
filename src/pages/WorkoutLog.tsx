@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Check, ChevronDown, Loader2, MoreHorizontal, Pencil, Timer, TimerOff } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, Loader2, MoreHorizontal, Pencil } from 'lucide-react';
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -8,11 +8,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useWorkoutDraft, useWorkouts } from '@/hooks/useWorkouts';
 import { closeOnBack } from '@/lib/backButton';
-import { cancelRestEnd, scheduleRestEnd } from '@/lib/restTimer';
 import { cn } from '@/lib/utils';
 import {
-  DEFAULT_REST, EQUIPMENT_LABEL, KINDS, REST_OPTIONS, SET_TYPES, draftRows, emptySet, fmtSet, fmtTime, lastSetsByExercise, minutesBetween,
-  newRecords, restLabel, routineItemsFromDraft, sameItems, setLabels, setValues, toDraftValues, workoutSummary,
+  EQUIPMENT_LABEL, KINDS, SET_TYPES, dayKey, draftRows, emptySet, fmtSet, lastSetsByExercise, newRecords, onDay,
+  routineItemsFromDraft, sameItems, setLabels, setValues, toDraftValues, workoutSummary,
   type Draft, type DraftSet, type Exercise, type Field, type Routine, type SetType, type WorkoutSet,
 } from '@/lib/workouts';
 import ExercisePicker, { EditExerciseSheet } from '@/components/workouts/ExercisePicker';
@@ -21,20 +20,28 @@ import { PartTag, Tag } from '@/components/workouts/workoutUi';
 const INPUT_MODE: Record<Field, 'decimal' | 'numeric' | 'text'> = { kg: 'decimal', reps: 'numeric', time: 'text', km: 'decimal' };
 const PLACEHOLDER: Record<Field, string> = { kg: 'kg', reps: 'reps', time: '0:00', km: 'km' };
 
-const useNow = () => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, []);
-  return now;
+// "Today, Sun 6 Dec" or "Wed 2 Dec".
+const dayLabel = (iso: string) => {
+  const d = new Date(iso);
+  const text = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return dayKey(d.getTime()) === dayKey(Date.now()) ? `Today, ${text}` : text;
 };
 
-const Stat = ({ value, label }: { value: string; label: string }) => (
-  <span className="flex flex-col">
-    <span className="font-display text-[22px] font-bold leading-tight tabular-nums">{value}</span>
-    <span className="text-xs text-muted-foreground">{label}</span>
-  </span>
+// The day a workout counts for. A native date input sits over the label, so a tap opens the phone's date picker.
+const DayPicker = ({ iso, onChange, className }: { iso: string; onChange: (iso: string) => void; className?: string }) => (
+  <label className={cn('relative flex items-center gap-2 focus-within:ring-2 focus-within:ring-ring', className)}>
+    <CalendarDays className="h-4 w-4 flex-none" aria-hidden />
+    <span className="truncate">{dayLabel(iso)}</span>
+    <ChevronDown className="h-3.5 w-3.5 flex-none text-muted-foreground" aria-hidden />
+    <input
+      type="date"
+      aria-label="Workout date"
+      value={dayKey(Date.parse(iso))}
+      max={dayKey(Date.now())}
+      onChange={(e) => e.target.value && onChange(onDay(iso, e.target.value))}
+      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+    />
+  </label>
 );
 
 // Mounted only while open, so Back closes it for as long as it's on screen.
@@ -61,28 +68,16 @@ const SheetButton = ({ onClick, children, danger }: { onClick: () => void; child
   </button>
 );
 
-const REST_OFF_KEY = 'bb:rest-off';
-
 const WorkoutLog = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [draft, setDraft] = useWorkoutDraft();
   const { exercises, byId, workouts, sets, routines, loading, saveExercise, updateExercise, saveWorkout, exerciseHistory, saveRoutine } = useWorkouts();
-  const now = useNow();
   const [picking, setPicking] = useState(false);
   const [typeFor, setTypeFor] = useState<{ ei: number; si: number } | null>(null);
   const [menuFor, setMenuFor] = useState<number | null>(null);
-  const [restFor, setRestFor] = useState<number | null>(null);
-  const [finishing, setFinishing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null); // exercise id
-  // One switch for every workout, kept on this phone until turned back on.
-  const [restOff, setRestOff] = useState(() => {
-    try {
-      return localStorage.getItem(REST_OFF_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
 
   const previous = useMemo(() => lastSetsByExercise(workouts, sets), [workouts, sets]);
   const kindOf = (id: string) => byId.get(id)?.kind;
@@ -104,6 +99,7 @@ const WorkoutLog = () => {
   const editExercise = (ei: number, fn: (sets: DraftSet[]) => DraftSet[]) =>
     edit((d) => ({ ...d, exercises: d.exercises.map((e, i) => (i === ei ? { ...e, sets: fn(e.sets) } : e)) }));
   const editSet = (ei: number, si: number, patch: Partial<DraftSet>) => editExercise(ei, (list) => list.map((s, i) => (i === si ? { ...s, ...patch } : s)));
+  const setDay = (iso: string) => edit((d) => ({ ...d, startedAt: iso }));
 
   // Ticking fills empty boxes from last time, like the hints show.
   const tick = (ex: Exercise, ei: number, si: number, s: DraftSet) => {
@@ -116,31 +112,6 @@ const WorkoutLog = () => {
       return;
     }
     editSet(ei, si, { ...filled, done: true });
-    // Rest starts after the set, unless it's off or a drop set follows straight away.
-    const de = draft.exercises[ei];
-    const rest = de.rest ?? DEFAULT_REST;
-    if (restOff || !rest || de.sets[si + 1]?.type === 'drop') return;
-    startRest(Date.now() + rest * 1000, rest, ex.name);
-  };
-
-  const startRest = (endsAt: number, total: number, name: string) => {
-    edit((d) => ({ ...d, rest: { endsAt, total } }));
-    void scheduleRestEnd(endsAt, name ? `Time for your next set of ${name}.` : 'Time for your next set.');
-  };
-  const stopRest = () => {
-    edit((d) => ({ ...d, rest: null }));
-    cancelRestEnd();
-  };
-  const resting = draft.rest && draft.rest.endsAt > now ? draft.rest : null;
-  const toggleRest = () => {
-    const off = !restOff;
-    setRestOff(off);
-    try {
-      localStorage.setItem(REST_OFF_KEY, off ? '1' : '0');
-    } catch {
-      // private storage: the switch still holds for this visit
-    }
-    if (off && draft.rest) stopRest();
   };
 
   const addExercises = (ids: string[]) => edit((d) => ({ ...d, exercises: [...d.exercises, ...ids.map((exerciseId) => ({ exerciseId, sets: [emptySet()] }))] }));
@@ -154,7 +125,7 @@ const WorkoutLog = () => {
 
   return (
     <div className="-mx-4 -mt-4">
-      <header className="sticky z-20 space-y-3 border-b border-border bg-background px-4 pb-3 pt-3" style={{ top: 'env(safe-area-inset-top, 0px)' }}>
+      <header className="sticky z-20 space-y-2.5 border-b border-border bg-background px-4 pb-3 pt-3" style={{ top: 'env(safe-area-inset-top, 0px)' }}>
         <div className="flex items-center gap-2.5">
           <button type="button" aria-label="Minimise workout" onClick={() => navigate('/workouts')} className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-muted">
             <ChevronDown className="h-5 w-5" />
@@ -171,28 +142,19 @@ const WorkoutLog = () => {
             />
             <Pencil className="h-4 w-4 flex-none text-muted-foreground" aria-hidden />
           </label>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={!restOff}
-            aria-label="Rest timer"
-            onClick={toggleRest}
-            className={cn('relative flex h-11 w-11 flex-none items-center justify-center rounded-full', restOff ? 'bg-muted text-muted-foreground' : 'bg-muted text-foreground')}
-          >
-            {restOff ? <TimerOff className="h-5 w-5" /> : <Timer className="h-5 w-5" />}
-          </button>
-          <button type="button" onClick={() => setFinishing(true)} className="h-11 rounded-full bg-chart-fiber px-[18px] text-[15px] font-bold text-background">
-            Finish
+          <button type="button" onClick={() => setSaving(true)} className="h-11 rounded-full bg-chart-fiber px-[18px] text-[15px] font-bold text-background">
+            Save
           </button>
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          <Stat value={fmtTime(Math.max(0, (now - Date.parse(draft.startedAt)) / 1000))} label="Duration" />
-          <Stat value={`${Math.round(summary.volume).toLocaleString()} kg`} label="Volume" />
-          <Stat value={`${summary.sets} / ${total}`} label="Sets" />
+        <div className="flex items-center gap-2.5">
+          <DayPicker iso={draft.startedAt} onChange={setDay} className="h-10 min-w-0 rounded-full bg-muted px-3.5 text-sm font-semibold" />
+          <span className="ml-auto flex-none text-sm text-muted-foreground tabular-nums">
+            <b className="text-foreground">{summary.sets}</b> of {total} sets · <b className="text-foreground">{Math.round(summary.volume).toLocaleString()}</b> kg
+          </span>
         </div>
       </header>
 
-      <div className={cn('space-y-3 px-3 pt-3.5', resting && 'pb-20')}>
+      <div className="space-y-3 px-3 pt-3.5">
         {draft.exercises.map((de, ei) => {
           const ex = byId.get(de.exerciseId);
           if (!ex) return null;
@@ -208,12 +170,6 @@ const WorkoutLog = () => {
                   <div className="flex gap-1.5">
                     <PartTag part={ex.body_part} />
                     <Tag>{EQUIPMENT_LABEL[ex.equipment]}</Tag>
-                    <button type="button" onClick={() => setRestFor(ei)} aria-label={`Rest timer for ${ex.name}: ${restLabel(de.rest ?? DEFAULT_REST)}`}>
-                      <Tag>
-                        <Timer className="-mt-px mr-0.5 inline h-3 w-3" aria-hidden />
-                        {restOff ? 'Off' : restLabel(de.rest ?? DEFAULT_REST)}
-                      </Tag>
-                    </button>
                   </div>
                 </div>
                 <button type="button" aria-label={`More for ${ex.name}`} onClick={() => setMenuFor(ei)} className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground">
@@ -277,15 +233,6 @@ const WorkoutLog = () => {
         {draft.exercises.length === 0 && <p className="px-2 text-center text-sm text-muted-foreground">Add your first exercise to start logging sets.</p>}
       </div>
 
-      {resting && (
-        <RestPill
-          left={Math.ceil((resting.endsAt - now) / 1000)}
-          total={resting.total}
-          onAdd={() => startRest(resting.endsAt + 15000, resting.total + 15, '')}
-          onSkip={stopRest}
-        />
-      )}
-
       <ExercisePicker open={picking} exercises={exercises} onOpenChange={setPicking} onAdd={addExercises} onCreate={saveExercise} />
 
       {typeFor && (
@@ -321,10 +268,6 @@ const WorkoutLog = () => {
             <Pencil className="h-4 w-4" /> Rename exercise
           </SheetButton>
           <SheetButton onClick={() => navigate(`/workouts/exercises/${draft.exercises[menuFor].exerciseId}`)}>History and records</SheetButton>
-          <SheetButton onClick={() => (setRestFor(menuFor), setMenuFor(null))}>
-            <Timer className="h-4 w-4" /> <span className="flex-1">Rest timer</span>
-            <span className="text-muted-foreground">{restLabel(draft.exercises[menuFor].rest ?? DEFAULT_REST)}</span>
-          </SheetButton>
           {menuFor > 0 && <SheetButton onClick={() => (moveExercise(menuFor, -1), setMenuFor(null))}>Move up</SheetButton>}
           {menuFor < draft.exercises.length - 1 && <SheetButton onClick={() => (moveExercise(menuFor, 1), setMenuFor(null))}>Move down</SheetButton>}
           <SheetButton
@@ -343,32 +286,8 @@ const WorkoutLog = () => {
         <EditExerciseSheet exercise={byId.get(renaming)!} onClose={() => setRenaming(null)} onSave={(values) => updateExercise(byId.get(renaming)!, values)} />
       )}
 
-      {restFor !== null && (
-        <SheetShell title={`Rest after each set of ${byId.get(draft.exercises[restFor].exerciseId)?.name ?? 'this exercise'}`} onClose={() => setRestFor(null)}>
-          <div className="grid grid-cols-3 gap-2">
-            {REST_OPTIONS.map((secs) => {
-              const on = (draft.exercises[restFor].rest ?? DEFAULT_REST) === secs;
-              return (
-                <button
-                  key={secs}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => {
-                    edit((d) => ({ ...d, exercises: d.exercises.map((e, i) => (i === restFor ? { ...e, rest: secs } : e)) }));
-                    setRestFor(null);
-                  }}
-                  className={cn('h-12 rounded-2xl text-[15px] font-bold tabular-nums', on ? 'bg-foreground text-background' : 'bg-muted')}
-                >
-                  {restLabel(secs)}
-                </button>
-              );
-            })}
-          </div>
-        </SheetShell>
-      )}
-
-      {finishing && (
-        <FinishSheet
+      {saving && (
+        <SaveSheet
           draft={draft}
           rows={rows}
           summary={summary}
@@ -376,22 +295,21 @@ const WorkoutLog = () => {
           nameOf={(id) => byId.get(id)?.name ?? ''}
           kindOf={kindOf}
           loadHistory={exerciseHistory}
-          onClose={() => setFinishing(false)}
+          onClose={() => setSaving(false)}
           onDiscard={() => {
-            cancelRestEnd();
             setDraft(null);
             navigate('/workouts');
           }}
-          onSave={async (name, note, keepRoutine, endedAt) => {
+          onSave={async (name, day, note, keepRoutine) => {
             const routine = routines.find((r) => r.id === draft.routineId) ?? null;
             const items = routineItemsFromDraft(draft, rows);
             // A new routine is made first, so the workout can point at it.
             let routineId = routine?.id ?? null;
             if (keepRoutine && !routine) routineId = (await saveRoutine({ name, items }))?.id ?? null;
-            const workout = { id: draft.id, name, started_at: draft.startedAt, ended_at: endedAt, note, routine_id: routineId };
+            // No clock: a workout is a day, so it starts and ends at the same moment.
+            const workout = { id: draft.id, name, started_at: day, ended_at: day, note, routine_id: routineId };
             if (!(await saveWorkout(workout, rows))) return;
             if (keepRoutine && routine) await saveRoutine({ name: routine.name, items }, routine.id);
-            cancelRestEnd();
             setDraft(null);
             navigate(`/workouts/${draft.id}`, { replace: true });
           }}
@@ -401,58 +319,27 @@ const WorkoutLog = () => {
   );
 };
 
-// The countdown between sets, floating above the bottom bar. The phone notification covers the app being closed.
-const RestPill = ({ left, total, onAdd, onSkip }: { left: number; total: number; onAdd: () => void; onSkip: () => void }) => {
-  const ring = 2 * Math.PI * 20;
-  return (
-    <div
-      role="timer"
-      aria-label={`Rest, ${fmtTime(left)} left`}
-      className="fixed inset-x-4 z-30 mx-auto flex h-16 max-w-[528px] items-center gap-2.5 rounded-full bg-black pl-2.5 pr-2 text-white shadow-[0_14px_34px_rgba(0,0,0,.5)]"
-      style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 88px)' }}
-    >
-      <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden className="flex-none -rotate-90 text-chart-carbs">
-        <circle cx="24" cy="24" r="20" fill="none" stroke="rgba(255,255,255,.15)" strokeWidth="4" />
-        <circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeDasharray={`${(left / total) * ring} ${ring}`} />
-      </svg>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="font-display text-[22px] font-bold leading-none tabular-nums">{fmtTime(left)}</span>
-        <span className="text-xs text-white/65">Rest · of {fmtTime(total)}</span>
-      </span>
-      <button type="button" onClick={onAdd} className="h-11 rounded-full bg-white/[.12] px-3.5 text-sm font-bold">+15s</button>
-      <button type="button" onClick={onSkip} className="h-11 rounded-full bg-white/[.12] px-3.5 text-sm font-bold">Skip</button>
-    </div>
-  );
-};
-
-interface FinishSheetProps {
+interface SaveSheetProps {
   draft: Draft;
   rows: WorkoutSet[];
-  summary: { sets: number; volume: number };
+  summary: { sets: number; exercises: number; volume: number };
   routine: Routine | null;
   nameOf: (exerciseId: string) => string;
   kindOf: (exerciseId: string) => Exercise['kind'] | undefined;
   loadHistory: (exerciseIds: string[]) => Promise<WorkoutSet[]>;
   onClose: () => void;
   onDiscard: () => void;
-  onSave: (name: string, note: string | null, keepRoutine: boolean, endedAt: string) => Promise<void>;
+  onSave: (name: string, day: string, note: string | null, keepRoutine: boolean) => Promise<void>;
 }
 
-const LONG_WORKOUT_MIN = 240;
-
-const FinishSheet = ({ draft, rows, summary, routine, nameOf, kindOf, loadHistory, onClose, onDiscard, onSave }: FinishSheetProps) => {
+const SaveSheet = ({ draft, rows, summary, routine, nameOf, kindOf, loadHistory, onClose, onDiscard, onSave }: SaveSheetProps) => {
   const [name, setName] = useState(draft.name);
+  const [day, setDay] = useState(draft.startedAt);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [keepRoutine, setKeepRoutine] = useState(false);
   const [records, setRecords] = useState<ReturnType<typeof newRecords>>([]);
-  const minutes = minutesBetween(draft.startedAt, new Date().toISOString());
-  // Open far longer than any session: it was left running, so ask how long it really took.
-  const forgotten = minutes > LONG_WORKOUT_MIN;
-  const [took, setTook] = useState('60');
-  const tookMin = Number(took);
-  const tookOk = Number.isInteger(tookMin) && tookMin >= 1 && tookMin <= LONG_WORKOUT_MIN;
   const changed = routine ? !sameItems(routine.items, routineItemsFromDraft(draft, rows)) : true;
   useCloseOnBack(onClose);
 
@@ -468,18 +355,22 @@ const FinishSheet = ({ draft, rows, summary, routine, nameOf, kindOf, loadHistor
   return (
     <Drawer open onOpenChange={(open) => !open && onClose()}>
       <DrawerContent className="max-h-[92vh] rounded-t-[26px] border-border bg-card">
-        <DrawerTitle className="sr-only">Finish workout</DrawerTitle>
+        <DrawerTitle className="sr-only">Save workout</DrawerTitle>
         <div className="space-y-3.5 overflow-y-auto px-[18px] pb-[calc(env(safe-area-inset-bottom,0px)+20px)] pt-3">
-          <div className="font-display text-xl font-semibold tracking-tight">Finish workout</div>
+          <div className="font-display text-xl font-semibold tracking-tight">Save workout</div>
           <label className="block space-y-2">
             <span className="block text-[12px] font-semibold text-muted-foreground">Name</span>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} className="h-12 text-base" />
           </label>
+          <div className="space-y-2">
+            <span className="block text-[12px] font-semibold text-muted-foreground">Date</span>
+            <DayPicker iso={day} onChange={setDay} className="h-12 rounded-md border border-input bg-background px-3 text-base" />
+          </div>
           <div className="grid grid-cols-3 gap-2">
             {[
-              [forgotten ? (tookOk ? `${tookMin} min` : '—') : `${minutes} min`, 'Duration'],
-              [Math.round(summary.volume).toLocaleString(), 'kg volume'],
+              [String(summary.exercises), 'Exercises'],
               [String(summary.sets), 'Sets'],
+              [Math.round(summary.volume).toLocaleString(), 'kg lifted'],
             ].map(([v, l]) => (
               <div key={l} className="rounded-2xl bg-muted p-3">
                 <div className="font-display text-xl font-bold">{v}</div>
@@ -487,12 +378,6 @@ const FinishSheet = ({ draft, rows, summary, routine, nameOf, kindOf, loadHistor
               </div>
             ))}
           </div>
-          {forgotten && (
-            <label className="block space-y-2 rounded-2xl bg-chart-carbs/15 p-3">
-              <span className="block text-sm font-semibold">This workout was left open for {Math.round(minutes / 60)} hours. How many minutes did it take?</span>
-              <Input value={took} onChange={(e) => setTook(e.target.value)} inputMode="numeric" aria-label="Minutes it took" className="h-12 text-base" />
-            </label>
-          )}
           {summary.sets === 0 && <p className="text-sm text-muted-foreground">Tick at least one set to save this workout.</p>}
           {records.length > 0 && (
             <div className="space-y-2">
@@ -519,14 +404,13 @@ const FinishSheet = ({ draft, rows, summary, routine, nameOf, kindOf, loadHistor
             <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={3} className="resize-none text-base" />
           </label>
           <div className="grid grid-cols-[1fr_2fr] gap-2">
-            <button type="button" onClick={onClose} className="h-14 rounded-full bg-muted text-[15px] font-semibold">Keep going</button>
+            <button type="button" onClick={onClose} className="h-14 rounded-full bg-muted text-[15px] font-semibold">Keep editing</button>
             <button
               type="button"
-              disabled={!name.trim() || summary.sets === 0 || saving || (forgotten && !tookOk)}
+              disabled={!name.trim() || summary.sets === 0 || saving}
               onClick={async () => {
                 setSaving(true);
-                const endedAt = forgotten ? new Date(Date.parse(draft.startedAt) + tookMin * 60_000) : new Date();
-                await onSave(name.trim(), note.trim() || null, keepRoutine && changed, endedAt.toISOString());
+                await onSave(name.trim(), day, note.trim() || null, keepRoutine && changed);
                 setSaving(false);
               }}
               className="h-14 rounded-full bg-chart-fiber text-base font-bold text-background disabled:opacity-50"

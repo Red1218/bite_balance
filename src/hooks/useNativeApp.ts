@@ -61,8 +61,8 @@ export const useNativeApp = () => {
         document.body.style.paddingBottom = '0px';
       });
 
-      // 4. Tapping a notification opens its page: the workout for the rest timer, else Habits
-      LocalNotifications.addListener('localNotificationActionPerformed', ({ notification }) => navigate(notification.extra?.route ?? '/habits'));
+      // 4. Tapping a notification (a habit reminder) opens Habits
+      LocalNotifications.addListener('localNotificationActionPerformed', () => navigate('/habits'));
     };
 
     initNativeHooks();

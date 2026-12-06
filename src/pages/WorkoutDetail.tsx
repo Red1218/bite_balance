@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Check, ChevronLeft, Loader2, Pencil, Play } from 'lucide-react';
 import { useWorkoutDraft, useWorkouts } from '@/hooks/useWorkouts';
 import { cn } from '@/lib/utils';
-import { EQUIPMENT_LABEL, draftFrom, fmtSet, minutesBetween, routineItemsFromSets, setLabels, workoutSummary } from '@/lib/workouts';
+import { EQUIPMENT_LABEL, draftFrom, fmtSet, routineItemsFromSets, setLabels, workoutSummary } from '@/lib/workouts';
 import { PartTag, Tag } from '@/components/workouts/workoutUi';
 
 const WorkoutDetail = () => {
@@ -76,15 +76,14 @@ const WorkoutDetail = () => {
         )}
       </div>
       <p className="-mt-2 px-1 text-sm text-muted-foreground">
-        {started.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} ·{' '}
-        {started.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true })}
+        {started.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
       </p>
 
       <div className="grid grid-cols-3 gap-2">
         {[
-          [`${minutesBetween(workout.started_at, workout.ended_at)} min`, 'Duration'],
-          [Math.round(sum.volume).toLocaleString(), 'kg volume'],
+          [String(sum.exercises), 'Exercises'],
           [String(sum.sets), 'Sets'],
+          [Math.round(sum.volume).toLocaleString(), 'kg lifted'],
         ].map(([v, l]) => (
           <div key={l} className="rounded-2xl bg-card p-3">
             <div className="font-display text-xl font-bold">{v}</div>
