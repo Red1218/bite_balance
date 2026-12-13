@@ -7,7 +7,7 @@
 | OpenAI API key | Supabase › Edge Functions › Secrets (`OPENAI_API_KEY`) | Only the edge functions read it. It never ships in the app. |
 | Supabase publishable key and URL | `.env` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`) | Public by design: it is built into the app. It grants nothing on its own; the database's row rules decide what anyone can read or write. |
 | Android signing key | `android/bite-balance-release.jks`, `android/keystore.properties` | Never committed. Keep a backup outside the computer: losing it means the app can't be updated. |
-| Supabase service key | Not used by the app or the functions | Must never be added to the app or to `.env`. |
+| Supabase service key | `.env` (`SUPABASE_SERVICE_ROLE_KEY`), read only by `scripts/import-usda-foods.ts` | Full access, skips every row rule. Never give it a `VITE_` prefix: only `VITE_` values are built into the app. Checked 11 Dec 2026: the key is not in the built app. |
 
 `.gitignore` excludes `.env` (line 25) and the signing files. `git log -- .env` is empty: no secret has been committed.
 
@@ -15,7 +15,7 @@
 
 ## What people type in
 
-- **Database writes** go through Supabase with the user's own login. Row-level security on all 16 tables decides what a write may touch (see [login rules](2-login-rules.md)). Table check constraints cap lengths (names 1–60 characters, notes up to 1,000).
+- **Database writes** go through Supabase with the user's own login. Row-level security on all 16 tables decides what a write may touch (see [login rules](2-login-rules.md)). Every free-text column has a length cap in the database: workout, routine and exercise names 60 characters and workout notes 1,000; other names 200, notes 2,000, chat messages 8,000 (migration `20261211000000_text_length_caps.sql`).
 - **Display:** React escapes all text before showing it. No `dangerouslySetInnerHTML` with user content.
 - **Edge functions** check the caller is a signed-in user before doing any work:
   - `transcribe`: audio only, at most 2 MB.
@@ -34,8 +34,18 @@
 - CI (`.github/workflows/ci.yml`) runs typecheck, lint and the self-checks on every push and pull request.
 - Changes reach `main` only on the owner's word. Every database change is a migration file committed with matching types.
 - The Android release build is shrunk and obfuscated (`minifyEnabled true`).
+- The app asks only for the Android permissions it uses: internet, microphone (voice logging), exact alarms (habit reminders) and Health Connect steps and calories.
+
+## Dependencies
+
+`npm audit --omit=dev` on 11 Dec 2026, after upgrading Capacitor to 7.6.11 and React Router to 6.30.6:
+
+- **Shipped in the app:** `react-router` still has advisories that are fixed only in version 7: open redirects through untrusted redirect paths, and a slow-pattern issue in route matching. **Accepted for now:** the app only navigates to its own fixed paths and never redirects to a path from user input or a URL. Revisit when upgrading to React Router 7.
+- **Build tools only** (not in the app): `tar`, `cross-spawn`, `glob`, `postcss` and others, pulled in by the Capacitor CLI and the CSS build. They run on the developer's computer, not on phones.
 
 ## Open items
 
 - [ ] Add the `chat-meal` input limits.
+- [ ] Move the service key out of `.env` into a separate git-ignored file used only by the import script, so a mistaken `VITE_` rename can't ship it.
+- [ ] Upgrade to React Router 7.
 - [ ] Turn off `android:allowBackup`, or limit what Android backs up. Right now the offline cache (food, weight and workout data) and the login can be copied into a Google backup.

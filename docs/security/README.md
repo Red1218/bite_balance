@@ -1,6 +1,6 @@
 # Bite Balance security baseline
 
-Five documents that say how the app protects people's data, and where it does not yet. They describe the app as it is on `main`, checked against the code and the live Supabase project on 11 Dec 2026. Every gap is listed as open, never as done.
+Five documents that say how the app protects people's data, and where it does not yet. They describe the app as it is on `main`, checked against the code and the live Supabase project on 11 Dec 2026 (re-checked and corrected the same day). Every gap is listed as open, never as done.
 
 | # | Document | Answers |
 |---|---|---|

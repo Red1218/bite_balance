@@ -14,6 +14,11 @@ Tick an item only when the proof column holds something someone else could check
 | [x] Sign-ups off | Supabase › Authentication setting (owner, 25 Nov 2026) |
 | [x] Deleting an account deletes all its data | SQL: all 15 personal tables use `on delete cascade` |
 | [x] CI checks every change | `.github/workflows/ci.yml`: typecheck, lint, self-checks |
+| [x] Length caps on free-text columns | Migration `20261211000000_text_length_caps.sql` |
+| [x] Capacitor past its critical advisory | `@capacitor/android` 7.6.11; `npm audit` no longer lists it |
+| [x] Only used Android permissions | Camera permission removed from `AndroidManifest.xml` |
+| [x] Sign-out clears the workout in progress | `clearOfflineData` in `src/lib/offline.ts` |
+| [x] Service key not in the built app | Searched the built app for the key's value: no match |
 
 ## Before the first client
 
@@ -28,6 +33,9 @@ Tick an item only when the proof column holds something someone else could check
 | [ ] Consent for health data asked and recorded | Consent screen and where it is stored |
 | [ ] In-app account deletion | Tested: the account and every row are gone |
 | [ ] Export includes workouts | Export file from a test account |
+| [ ] Users can delete chat messages | Delete rule on `chat_messages`, a button, and a test |
+| [ ] Service key moved out of `.env` | Import script reads its own git-ignored file |
+| [ ] React Router 7 (clears its remaining advisories) | `npm audit` without React Router entries |
 | [ ] Chat retention period enforced | Scheduled job, and a test that old rows go |
 | [ ] Laws checked for each country with users | Short note per country, ideally reviewed by a lawyer |
 | [ ] Data processing agreements (EU or UK users) | Signed agreements with Supabase and OpenAI |
