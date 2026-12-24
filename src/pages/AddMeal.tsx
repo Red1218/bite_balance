@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { showLoggedToast } from '@/components/LoggedToast';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
@@ -20,6 +20,7 @@ import AddFoodForm, { type AddFoodFormProps } from '@/components/AddFoodForm';
 import { fmtLocalDate } from '@/lib/utils';
 import { ChatMealItem, MEAL_LABEL, MEAL_ORDER, MICRO, chatMealItemToRow } from '@/components/MealReviewList';
 import { defaultSlotForNow } from '@/lib/mealTime';
+import { parseWeightGrams } from '../../supabase/functions/parse-meal/portion';
 
 const MICRO_KEYS = MICRO.map((m) => m.key);
 const NUTRIENT_KEYS = ['calories', 'protein', 'carbs', 'fat', 'fiber', ...MICRO_KEYS] as const;
@@ -58,6 +59,8 @@ const AddMeal = () => {
   const [portionWeight, setPortionWeight] = useState<string>('100');
   // 'g', or a count unit like 'eggs' when auto-fill matched one of your own foods.
   const [portionUnit, setPortionUnit] = useState('g');
+  // The food the last auto-fill put in, so a failed one for another food can clear its numbers.
+  const filledName = useRef('');
 
   const emptyMeal = () => ({ name: '', mealTime: initialMealTime ?? defaultSlotForNow(), ...mapNutrients(() => '') });
   const [mealData, setMealData] = useState(emptyMeal);
@@ -106,16 +109,8 @@ const AddMeal = () => {
       if (error) throw error;
 
       if (data) {
-        // Try to parse weight directly from what they typed, e.g. '150g'
-        const weightMatch = text.match(/(\d+(?:\.\d+)?)\s*(g|grams|gram|oz|ounces|ounce)/i);
-        let parsedWeight = 100;
-        if (data.portion) {
-          parsedWeight = data.portion.amount;
-        } else if (weightMatch) {
-          const val = parseFloat(weightMatch[1]);
-          const unit = weightMatch[2].toLowerCase();
-          parsedWeight = unit.startsWith('oz') ? Math.round(val * 28.35) : val;
-        }
+        // An AI estimate has no portion: use the weight they typed, e.g. '150g'.
+        const parsedWeight = data.portion?.amount ?? (parseWeightGrams(text) || 100);
 
         // Micros may be missing from parse-meal's reply (default 0); macros pass through as-is.
         const fromData = (k: NutrientKey): number =>
@@ -123,6 +118,7 @@ const AddMeal = () => {
         setBaseNutrition({ ...mapNutrients(fromData), servingSizeWeight: parsedWeight });
         setPortionWeight(String(parsedWeight));
         setPortionUnit(data.portion?.unit ?? 'g');
+        filledName.current = data.name;
 
         setMealData({
           ...mealData,
@@ -137,6 +133,13 @@ const AddMeal = () => {
       }
     } catch (err) {
       console.error('Error auto-filling macros:', err);
+      if (filledName.current && filledName.current !== text) {
+        filledName.current = '';
+        setBaseNutrition(null);
+        setPortionWeight('100');
+        setPortionUnit('g');
+        setMealData((prev) => ({ ...prev, ...mapNutrients(() => '') }));
+      }
       toast({
         title: 'Auto-fill Failed',
         description: 'Could not identify macros. Please enter them manually.',
@@ -189,6 +192,7 @@ const AddMeal = () => {
       setMealData(emptyMeal());
       setBaseNutrition(null);
       setPortionUnit('g');
+      filledName.current = '';
 
       // Close at once; the flight into the plate on Today and the toast confirm it.
       notifyMealsLogged();

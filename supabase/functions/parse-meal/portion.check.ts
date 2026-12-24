@@ -18,6 +18,9 @@ const oil: FoodPortion = { serving_size: 1, serving_unit: 'spray', user_id: 'u' 
 eq(portionFactor('2 idli', idli), 1, 'built-in: 2 pieces of 50 g = 100 g');
 eq(portionFactor('idli', idli), 0.5, 'built-in: one piece');
 eq(portionFactor('150g idli', idli), 1.5, 'built-in: grams win over pieces');
+eq(portionFactor('150 gms idli', idli), 1.5, 'built-in: gms is grams');
+eq(portionFactor('50 ml milk', idli), 0.5, 'built-in: ml counts as g, not 50 pieces');
+eq(portionFactor('2 guavas', idli), 1, 'built-in: a food starting with g is a count, not grams');
 
 // Own foods, counted units: count against the serving's count
 eq(portionFactor('3 eggs', eggs), 1, 'own: 3 eggs = one 3-egg serving');

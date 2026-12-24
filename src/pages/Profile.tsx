@@ -22,6 +22,8 @@ import MacroRing from '@/components/MacroRing';
 import MenuButton from '@/components/MenuButton';
 import Segmented from '@/components/Segmented';
 import { exportBackup } from '@/lib/exportData';
+import { offlineStatus } from '@/lib/offline';
+import { useWorkoutDraft } from '@/hooks/useWorkouts';
 
 const WATER_GOAL_GLASSES = 8; // matches useWaterTracker's fixed daily goal
 const STEP_GOAL = 10000; // matches Steps.tsx
@@ -382,6 +384,17 @@ const Profile = () => {
   const { streak } = useStreak();
   const logStats = useLogStats();
   const { logs: weightLogs, latest: latestWeight } = useWeightLogs();
+
+  // Signing out clears this phone's copy, so say what hasn't reached the account yet.
+  const [workoutDraft] = useWorkoutDraft();
+  const handleSignOut = () => {
+    const { pending } = offlineStatus();
+    const lost = [
+      pending > 0 && `${pending} offline ${pending === 1 ? 'change' : 'changes'} not saved to your account yet`,
+      workoutDraft && `your unfinished workout "${workoutDraft.name}"`,
+    ].filter(Boolean);
+    if (!lost.length || window.confirm(`Sign out? You will lose ${lost.join(' and ')}.`)) void signOut();
+  };
 
   const [microsOpen, setMicrosOpen] = useState(false);
 
@@ -1158,7 +1171,7 @@ const Profile = () => {
           >
             <ChevronRight className="h-4 w-4 text-faint" />
           </SettingRow>
-          <SettingRow icon={<LogOut className="h-4 w-4" />} tint="bg-primary/20 text-primary" label="Sign out" danger onClick={() => signOut()} />
+          <SettingRow icon={<LogOut className="h-4 w-4" />} tint="bg-primary/20 text-primary" label="Sign out" danger onClick={handleSignOut} />
         </div>
         <AppVersion />
       </section>
