@@ -15,7 +15,7 @@
 
 ## What people type in
 
-- **Database writes** go through Supabase with the user's own login. Row-level security on all 16 tables decides what a write may touch (see [login rules](2-login-rules.md)). Every free-text column has a length cap in the database: workout, routine and exercise names 60 characters and workout notes 1,000; other names 200, notes 2,000, chat messages 8,000 (migration `20261211000000_text_length_caps.sql`).
+- **Database writes** go through Supabase with the user's own login. Row-level security on all 16 tables decides what a write may touch (see [login rules](2-login-rules.md)). Every free-text column has a length cap in the database: workout, routine and exercise names 60 characters and workout notes 1,000; other names 200, notes 2,000, chat messages 8,000 (migration `20261211182643_text_length_caps.sql`).
 - **Display:** React escapes all text before showing it. No `dangerouslySetInnerHTML` with user content.
 - **Edge functions** check the caller is a signed-in user before doing any work:
   - `transcribe`: audio only, at most 2 MB.
@@ -34,7 +34,7 @@
 - CI (`.github/workflows/ci.yml`) runs typecheck, lint and the self-checks on every push and pull request.
 - Changes reach `main` only on the owner's word. Every database change is a migration file committed with matching types.
 - The Android release build is shrunk and obfuscated (`minifyEnabled true`).
-- The app asks only for the Android permissions it uses: internet, microphone (voice logging), exact alarms (habit reminders) and Health Connect steps and calories.
+- The app uses these Android permissions: internet, microphone (voice logging), notifications and exact alarms (habit reminders), and reading steps and calories from Health Connect. **Open gap:** the `@capgo/capacitor-health` package also declares reading heart rate, weight and distance, and writing health data. The app never asks the user for these and they are not granted (checked on the phone, 24 Dec 2026).
 
 ## Dependencies
 

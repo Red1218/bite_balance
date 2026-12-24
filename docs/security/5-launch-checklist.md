@@ -7,16 +7,16 @@ Tick an item only when the proof column holds something someone else could check
 | Item | Proof |
 |---|---|
 | [x] Row-level security on every table | SQL check: 0 public tables without RLS; policies listed in [login rules](2-login-rules.md) |
-| [x] Custom foods private to their owner | Tested as signed-out, owner and second user (26 Nov 2026); migration `20261126000000_indian_foods_own_read.sql` |
-| [x] Database functions locked down | Migration `20261127000000_lock_down_functions.sql`; advisor warnings down from 5 to 2 (both accepted) |
+| [x] Custom foods private to their owner | Tested as signed-out, owner and second user (26 Nov 2026); migration `20261125115519_indian_foods_own_read.sql` |
+| [x] Database functions locked down | Migration `20261125120538_lock_down_functions.sql`; advisor warnings down from 5 to 2 (both accepted) |
 | [x] No secrets in git | `.gitignore` line 25; `git log -- .env` empty |
 | [x] Edge functions need a signed-in user | A request without a token returns 401 (tested 24 Nov 2026) |
 | [x] Sign-ups off | Supabase › Authentication setting (owner, 25 Nov 2026) |
 | [x] Deleting an account deletes all its data | SQL: all 15 personal tables use `on delete cascade` |
 | [x] CI checks every change | `.github/workflows/ci.yml`: typecheck, lint, self-checks |
-| [x] Length caps on free-text columns | Migration `20261211000000_text_length_caps.sql` |
+| [x] Length caps on free-text columns | Migration `20261211182643_text_length_caps.sql` |
 | [x] Capacitor past its critical advisory | `@capacitor/android` 7.6.11; `npm audit` no longer lists it |
-| [x] Only used Android permissions | Camera permission removed from `AndroidManifest.xml` |
+| [x] Unused camera permission removed | Not in the installed app's permission list (checked on the phone, 24 Dec 2026) |
 | [x] Sign-out clears the workout in progress | `clearOfflineData` in `src/lib/offline.ts` |
 | [x] Service key not in the built app | Searched the built app for the key's value: no match |
 
@@ -33,6 +33,7 @@ Tick an item only when the proof column holds something someone else could check
 | [ ] Consent for health data asked and recorded | Consent screen and where it is stored |
 | [ ] In-app account deletion | Tested: the account and every row are gone |
 | [ ] Export includes workouts | Export file from a test account |
+| [ ] Unused health permissions removed (heart rate, weight, distance, all writes) | The installed app's permission list |
 | [ ] Users can delete chat messages | Delete rule on `chat_messages`, a button, and a test |
 | [ ] Service key moved out of `.env` | Import script reads its own git-ignored file |
 | [ ] React Router 7 (clears its remaining advisories) | `npm audit` without React Router entries |
