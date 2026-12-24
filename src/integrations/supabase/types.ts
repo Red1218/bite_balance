@@ -22,6 +22,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -48,6 +49,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           checked_date: string
           count?: number | null
@@ -98,6 +100,7 @@ export type Database = {
           user_id: string
           weekdays: number[]
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           category?: string | null
@@ -169,6 +172,7 @@ export type Database = {
           vitamin_d: number | null
           zinc: number | null
         }
+        ComputedFields: never
         Insert: {
           calcium?: number | null
           calories: number
@@ -229,6 +233,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           exercise_id: string
           name: string
@@ -260,6 +265,7 @@ export type Database = {
           secondary: string[]
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           body_part: string
           created_at?: string
@@ -288,6 +294,7 @@ export type Database = {
           food_id: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           alias: string
           food_id: string
@@ -317,6 +324,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           burned_kcal?: number
           id?: string
@@ -361,6 +369,7 @@ export type Database = {
           vitamin_d: number | null
           zinc: number | null
         }
+        ComputedFields: never
         Insert: {
           calcium?: number | null
           calories: number
@@ -424,6 +433,7 @@ export type Database = {
           user_id: string
           weight: number | null
         }
+        ComputedFields: never
         Insert: {
           age?: number | null
           created_at?: string
@@ -450,15 +460,16 @@ export type Database = {
         Row: {
           created_at: string
           id: string
-          items: Json
+          items: NonNullable<Json>
           name: string
           position: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
-          items?: Json
+          items?: NonNullable<Json>
           name: string
           position?: number
           user_id: string
@@ -466,7 +477,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
-          items?: Json
+          items?: NonNullable<Json>
           name?: string
           position?: number
           user_id?: string
@@ -497,6 +508,7 @@ export type Database = {
           vitamin_d: number | null
           zinc: number | null
         }
+        ComputedFields: never
         Insert: {
           calcium?: number | null
           calories: number
@@ -553,6 +565,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           glasses?: number
           id?: string
@@ -578,6 +591,7 @@ export type Database = {
           user_id: string
           weight_kg: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -611,6 +625,7 @@ export type Database = {
           weight_kg: number | null
           workout_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           distance_km?: number | null
@@ -667,6 +682,7 @@ export type Database = {
           started_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           ended_at: string
@@ -736,7 +752,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
-      show_limit: { Args: never; Returns: number }
+      show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
     }
     Enums: {

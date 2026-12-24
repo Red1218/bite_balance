@@ -279,7 +279,7 @@ export const useWorkouts = () => {
   const saveRoutine = async (values: { name: string; items: RoutineItem[] }, id?: string) => {
     if (!user) return null;
     const position = routines.reduce((max, r) => Math.max(max, r.position), -1) + 1;
-    const row = { name: values.name.trim(), items: values.items as unknown as Json };
+    const row = { name: values.name.trim(), items: values.items as unknown as NonNullable<Json> };
     const { data, error: writeError } = id
       ? await supabase.from('routines').update(row).eq('id', id).select('id, name, position, items').single()
       : await supabase.from('routines').insert({ ...row, user_id: user.id, position }).select('id, name, position, items').single();

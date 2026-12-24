@@ -11,11 +11,14 @@ export const parseCount = (text: string): number | null => {
   return n > 0 && n <= 50 ? n : null;
 };
 
+// Ends at a word boundary, or "2 guavas" reads as 2 g. The food table is per 100 g/ml, so ml counts as g.
+export const WEIGHT = /(\d+(?:\.\d+)?)\s*(g|gms?|grams?|ml|oz|ounces?)\b/i;
+
 export const parseWeightGrams = (text: string): number | null => {
-  const match = text.toLowerCase().match(/(\d+(?:\.\d+)?)\s*(g|grams|gram|oz|ounces|ounce)/i);
+  const match = text.match(WEIGHT);
   if (!match) return null;
   const val = parseFloat(match[1]);
-  return match[2].toLowerCase().startsWith('oz') ? val * 28.35 : val;
+  return /^o/i.test(match[2]) ? val * 28.35 : val;
 };
 
 export interface FoodPortion {

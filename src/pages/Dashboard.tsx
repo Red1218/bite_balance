@@ -14,7 +14,6 @@ import HabitsCard from '@/components/habits/HabitsCard';
 import WorkoutsCard from '@/components/workouts/WorkoutsCard';
 import StreakBanner from '@/components/StreakBanner';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAddMealSheet } from '@/contexts/AddMealSheetContext';
 
@@ -31,7 +30,6 @@ const Dashboard = () => {
   }, [mealsLoggedAt, refetch]);
   const [editingMeal, setEditingMeal] = useState<DailyMeal | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
-  const { toast } = useToast();
   const { user } = useAuth();
 
   const dailyGoal = Number(user?.user_metadata?.calorie_goal || 2200);
@@ -41,23 +39,15 @@ const Dashboard = () => {
     setIsEditDialogOpen(true);
   };
 
-  const handleDeleteMeal = async (mealId: string, mealName: string) => {
+  const handleDeleteMeal = async (mealId: string) => {
     if (window.confirm('Are you sure you want to delete this meal?')) {
       await deleteMeal(mealId);
-      toast({
-        title: 'Meal deleted',
-        description: `"${mealName}" has been removed from your daily log.`,
-      });
     }
   };
 
   const handleSaveMeal = async (updates: Partial<DailyMeal>) => {
     if (editingMeal) {
       await updateMeal(editingMeal.id, updates);
-      toast({
-        title: 'Meal updated',
-        description: `"${updates.name || editingMeal.name}" has been updated.`,
-      });
     }
   };
 

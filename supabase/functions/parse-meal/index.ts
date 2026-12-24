@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { NUMBER_WORDS, portionFactor, portionOf } from './portion.ts';
+import { NUMBER_WORDS, WEIGHT, portionFactor, portionOf } from './portion.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -31,18 +31,13 @@ interface ParseResponse {
   zinc: number;
 }
 
-const ZERO_MICROS = {
-  vitaminC: 0, vitaminD: 0, vitaminB12: 0, iron: 0, calcium: 0,
-  potassium: 0, sodium: 0, magnesium: 0, zinc: 0,
-};
-
 // Strips a weight/count phrase (e.g. "150g", "2 ") from free text so what's left is
-// just the food name -- search_foods does `name ILIKE '%query%'`, so the query needs
+// just the food name -- search_foods matches it from the start of a word, so the query needs
 // to be a short phrase that could appear IN a food name, not a sentence containing one.
-// Trailing "s" is stripped per word so "3 eggs" finds "Boiled Egg" (ILIKE '%egg%' still matches plurals).
+// Trailing "s" is stripped per word so "3 eggs" finds "Boiled Egg" (a prefix still matches plurals).
 // ponytail: only plain "s" plurals; "potatoes"/"chutneys" style plurals still miss.
 const extractFoodQuery = (text: string): string => {
-  let cleaned = text.replace(/\d+(?:\.\d+)?\s*(g|grams|gram|oz|ounces|ounce)\b/gi, ' ');
+  let cleaned = text.replace(new RegExp(WEIGHT.source, 'gi'), ' ');
   cleaned = cleaned.replace(new RegExp(`\\b(\\d+|${NUMBER_WORDS.join('|')})\\b`, 'gi'), ' ');
   return cleaned
     .split(/\s+/)
@@ -50,19 +45,6 @@ const extractFoodQuery = (text: string): string => {
     .map((w) => (w.length > 3 && /s$/i.test(w) ? w.slice(0, -1) : w))
     .join(' ');
 };
-
-// Generic rough estimate used only when OPENAI_API_KEY is unset -- the app
-// always has one configured in practice, so this is a last-resort guard, not
-// a real parser.
-const parseTextFallback = (text: string): ParseResponse => ({
-  name: text,
-  calories: 350,
-  protein: 12,
-  carbs: 45,
-  fat: 10,
-  fiber: 2,
-  ...ZERO_MICROS,
-});
 
 const OPENAI_MODEL = 'gpt-5-mini';
 
@@ -117,8 +99,8 @@ serve(async (req) => {
   }
 
   // Check the real food database first — a real, verified value beats a fresh
-  // model estimate that can drift between requests. search_foods does a substring
-  // match against the food name, so strip the weight/count phrase first.
+  // model estimate that can drift between requests. search_foods matches
+  // against the food name, so strip the weight/count phrase first.
   const foodQuery = extractFoodQuery(text);
   if (foodQuery.length >= 3) {
     // Search as the caller so search_foods (which filters on auth.uid()) includes their own foods.
@@ -165,11 +147,7 @@ serve(async (req) => {
     console.log(`Parsing meal text: "${text}"`);
 
     if (!openaiKey) {
-      console.warn('OPENAI_API_KEY environment variable is not set. Using rule-based fallback parser.');
-      const parsedData = parseTextFallback(text);
-      return new Response(JSON.stringify(parsedData), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      throw new Error('OPENAI_API_KEY is not set');
     }
 
     const systemPrompt = 'You are a nutrition expert. Parse the given meal description into a clean, accurate nutrition estimate, scaled to the portion described. Estimate values accurately based on average food tables.';
@@ -193,7 +171,7 @@ serve(async (req) => {
 
     // OpenAI occasionally returns 503/429 when momentarily overloaded or
     // rate-limited -- both are meant to be retried, so give it one more try
-    // before falling back to the rule-based parser.
+    // before failing.
     const openaiHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${openaiKey}` };
     let response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
@@ -250,9 +228,9 @@ serve(async (req) => {
     });
   } catch (error) {
     console.error('AI Parse meal error:', error);
-    // Graceful fallback to rule-based parser in case of OpenAI API error
-    const parsedData = parseTextFallback(text);
-    return new Response(JSON.stringify(parsedData), {
+    // An error, never placeholder numbers: the app would log them as a real estimate.
+    return new Response(JSON.stringify({ error: 'Could not estimate that meal.' }), {
+      status: 502,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }

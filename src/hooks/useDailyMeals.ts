@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Tables, TablesInsert } from '@/integrations/supabase/types';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
+import { useLocalToday } from '@/hooks/useHabits';
 import { SavedMeal } from '@/hooks/useSavedMeals';
 import { IndianFood } from '@/services/foodService';
 import { fmtLocalDate } from '@/lib/utils';
@@ -15,6 +16,7 @@ export const useDailyMeals = () => {
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
   const { toast } = useToast();
+  const today = useLocalToday(); // reloads the list when the app is opened on a new day
 
   const fetchTodaysMeals = useCallback(async () => {
     if (!user) return;
@@ -183,7 +185,7 @@ export const useDailyMeals = () => {
 
   useEffect(() => {
     fetchTodaysMeals();
-  }, [fetchTodaysMeals]);
+  }, [fetchTodaysMeals, today]);
 
   return {
     meals,
