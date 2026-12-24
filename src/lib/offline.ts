@@ -102,6 +102,7 @@ export const clearOfflineData = () => {
   localStorage.removeItem(OUTBOX);
   dropOldest(Infinity);
   localStorage.removeItem(CACHE_INDEX);
+  localStorage.removeItem('bb:workout-draft'); // a half-logged workout is the signed-out user's data too
   publish();
 };
 

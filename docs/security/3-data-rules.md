@@ -15,7 +15,7 @@ Stored in Supabase (Postgres, region ap-northeast-1, **Tokyo, Japan**: outside I
 
 No storage buckets are used. Voice recordings are never stored: they are sent for transcription and dropped.
 
-**On the phone:** an offline copy of recent data and any changes not yet sent (`bb:cache:*`, `bb:outbox`), and a workout in progress (`bb:workout-draft`). Signing out clears the cache and outbox.
+**On the phone:** the login session, an offline copy of recent data and any changes not yet sent (`bb:cache:*`, `bb:outbox`), and a workout in progress (`bb:workout-draft`). Signing out clears all of these. Display settings (theme, reminder time) also stay on the phone.
 
 ## Where data goes
 
@@ -29,7 +29,7 @@ OpenAI's API terms say API data is not used for training and is kept up to 30 da
 
 ## When data is deleted
 
-- **A single item:** the user deletes it in the app. It is removed straight away.
+- **A single item:** the user deletes it in the app, and it is removed straight away. **Except chat messages:** there is no way to delete them, neither a button nor a database rule that allows it.
 - **A whole account:** deleting the user in Supabase › Authentication deletes all their rows in all 15 personal tables (every one is linked to the account with `on delete cascade`, checked 11 Dec 2026).
 - **Otherwise there is no time limit:** data is kept until the user or the owner deletes it.
 
@@ -54,6 +54,7 @@ This is a summary, not legal advice. Have a lawyer check it before taking client
 - [ ] Write a privacy notice: what is kept, why, who receives it (Supabase, OpenAI), how to delete it. Show it before sign-up and in the app.
 - [ ] Ask for consent to process health data, and record it.
 - [ ] Add workout tables to the export.
+- [ ] Let users delete chat messages (a delete rule on `chat_messages` and a "Clear chat" button).
 - [ ] Add an in-app "Delete my account" that deletes the user and all their data.
 - [ ] Decide a retention period for `chat_messages` (e.g. 12 months) and enforce it with a scheduled job.
 - [ ] Sign Supabase's and OpenAI's data processing agreements before taking EU or UK users.

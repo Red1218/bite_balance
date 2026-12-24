@@ -11,7 +11,7 @@
 - A sign-in gives an access token (default life: 1 hour) and a refresh token. The app renews the access token on its own, so a person stays signed in until they sign out.
 - The session is kept in the app's local storage on the phone.
 - **Offline:** the app treats the saved session as still valid, so the phone can be used without a connection. Data can't be fetched offline anyway; writes wait in an outbox and are sent with a fresh token once the phone is back online.
-- **Signing out** (You › Sign out) ends the session and clears the phone's offline cache and outbox.
+- **Signing out** (You › Sign out) ends the session and clears the phone's offline cache, outbox and any workout in progress. Display settings (theme, reminder time, folded habit groups) stay on the phone; they hold no personal data.
 
 **Not yet checked:** the project's exact token lifetimes and whether refresh tokens rotate. Read them in Supabase › Authentication › Sessions and record them here.
 
